@@ -1,0 +1,1815 @@
+<!DOCTYPE html>
+<!-- saved from url=(0133)blob:https://0m6vnhajp014bhwp97et7mlud0307oj5g8nlpnnbruj8eq76eo-h1045175073.scf.usercontent.goog/3ac5c0f2-b83f-46af-bc72-7b74b547314d -->
+<html lang="tr"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"><script data-bard-client-injected="true">
+  document.addEventListener('input', (event) => {
+    if (event.target && (event.target.isContentEditable || event.target.hasAttribute('contenteditable'))) {
+      const clonedDoc = document.cloneNode(true);
+      const injectedScripts = clonedDoc.querySelectorAll('[data-bard-client-injected="true"]');
+      injectedScripts.forEach(el => el.remove());
+      window.parent.postMessage({
+        type: 'inlineEdit',
+        html: '<!DOCTYPE html>\n' + clonedDoc.documentElement.outerHTML
+      }, '*');
+    }
+  });
+</script><script data-bard-client-injected="true">(function(){'use strict';window.addEventListener("message",a=>{a.data&&a.data.type==="SUPPLEMENTAL_DATA_UPDATE"&&window.dispatchEvent(new CustomEvent("supplementaldataupdate",{detail:a.data.data}))});}).call(this);
+</script><script data-bard-client-injected="true">(function() {
+  const SCROLL_KEYS = new Set([
+    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    ' ', 'Spacebar', 'PageUp', 'PageDown', 'Home', 'End',
+  ]);
+  const HORIZONTAL_KEYS = new Set(['ArrowLeft', 'ArrowRight']);
+
+  function isTextEntryTarget(target) {
+    if (!target) return false;
+    const tagName = target.tagName;
+    return tagName === 'INPUT' || tagName === 'TEXTAREA' ||
+        tagName === 'SELECT' || target.isContentEditable === true;
+  }
+
+  // An element absorbs the key only if it both overflows on the axis being
+  // scrolled and is configured to scroll on that axis. The cheap dimension
+  // test runs first because getComputedStyle forces a style recalc, and this
+  // runs on every keypress. Each axis is read from its own longhand: the
+  // 'overflow' shorthand serializes as two values when the axes differ, which
+  // is the common 'overflow-x: hidden; overflow-y: auto' pane.
+  function canScroll(node, horizontal) {
+    const overflows = horizontal ? node.scrollWidth > node.clientWidth
+                                 : node.scrollHeight > node.clientHeight;
+    if (!overflows) return false;
+    const style = window.getComputedStyle(node);
+    const overflow = horizontal ? style.overflowX : style.overflowY;
+    return overflow === 'auto' || overflow === 'scroll';
+  }
+
+  // Walks up from the event target so nested scrollers keep their behavior.
+  // <body> is included because pages that pin the root height make it the
+  // scroll container.
+  function hasScrollableAncestor(target, horizontal) {
+    let node = target;
+    while (node && node !== document.documentElement) {
+      if (canScroll(node, horizontal)) return true;
+      node = node.parentElement;
+    }
+    return false;
+  }
+
+  function rootCanScroll(horizontal) {
+    const scroller = document.scrollingElement || document.documentElement;
+    if (!scroller) return false;
+    // Tolerate a pixel of rounding so subpixel layouts do not look scrollable.
+    return horizontal ? scroller.scrollWidth > window.innerWidth + 1
+                      : scroller.scrollHeight > window.innerHeight + 1;
+  }
+
+  window.addEventListener('keydown', function(event) {
+    if (!SCROLL_KEYS.has(event.key)) return;
+    if (event.defaultPrevented) return;
+    // Alt and Meta turn arrows into browser history navigation, and Ctrl is
+    // reserved for shortcuts, so none of them are scroll intent.
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
+
+    const target = event.target;
+    if (isTextEntryTarget(target)) return;
+
+    // Anything that can still absorb the scroll gets to keep it.
+    const horizontal = HORIZONTAL_KEYS.has(event.key);
+    if (rootCanScroll(horizontal)) return;
+    if (hasScrollableAncestor(target, horizontal)) return;
+
+    event.preventDefault();
+  }, {capture: true, passive: false});
+})();</script><script data-bard-client-injected="true">
+let realOriginalGetUserMedia = null;
+if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+  realOriginalGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+}
+
+(function() {
+  if (navigator.mediaDevices && navigator.mediaDevices.__proto__) {
+    try {
+      Object.defineProperty(navigator.mediaDevices.__proto__, 'getUserMedia', {
+        get: function() {
+          return undefined; // Or throw an error
+        },
+        configurable: false
+      });
+    } catch (error) {
+      console.error("Error defining prototype getter:", error);
+    }
+  }
+})();
+
+(function() {
+  const pendingMediaResolvers = {};
+  let nextMediaPromiseId = 0;
+
+  function requestMediaPermissions(constraints) {
+    const mediaPromiseId = nextMediaPromiseId++;
+    const promise = new Promise((resolve, reject) => {
+      pendingMediaResolvers[mediaPromiseId] = (granted) => {
+        delete pendingMediaResolvers[mediaPromiseId];
+        resolve(granted);
+      };
+    });
+
+    window.parent.postMessage({
+      type: 'requestMediaPermission',
+      constraints: constraints,
+      promiseId: mediaPromiseId,
+    }, '*');
+
+    return promise;
+  }
+
+  let originalGetUserMedia = realOriginalGetUserMedia;
+
+  function interceptGetUserMedia() {
+    if (navigator.mediaDevices) {
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+        value: function(constraints) {
+          return requestMediaPermissions(constraints).then((granted) => {
+            if (granted) {
+              if (originalGetUserMedia) {
+                return originalGetUserMedia(constraints);
+              } else {
+                throw new Error("Original getUserMedia not available.");
+              }
+            } else {
+              throw new DOMException('Permission denied', 'NotAllowedError');
+            }
+          });
+        },
+        writable: false,
+        configurable: false
+      });
+    }
+  }
+
+  interceptGetUserMedia();
+
+  const observer = new MutationObserver(function(mutationsList, observer) {
+    for (const mutation of mutationsList) {
+      if (mutation.type === 'reconfigured' && mutation.name === 'getUserMedia' && mutation.object === navigator.mediaDevices) {
+        interceptGetUserMedia();
+      } else if (mutation.type === 'attributes' && mutation.attributeName === 'getUserMedia' && mutation.target === navigator.mediaDevices) {
+        interceptGetUserMedia();
+      } else if (mutation.type === 'childList' && mutation.addedNodes) {
+        mutation.addedNodes.forEach(node => {
+          if (node === navigator.mediaDevices) {
+            interceptGetUserMedia();
+          }
+        });
+      }
+    }
+  });
+
+  function interceptSpeechRecognition() {
+    if (!window.SpeechRecognition && !window.webkitSpeechRecognition) {
+      return;
+    }
+
+    const OriginalSpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    const SpeechRecognitionWrapper = function(...args) {
+      const recognizer = new OriginalSpeechRecognition(...args);
+      const originalStart = recognizer.start.bind(recognizer);
+
+      recognizer.start = function() {
+        requestMediaPermissions({ audio: true }).then(granted => {
+          if (granted) {
+            originalStart();
+          } else {
+            const errorEvent = new SpeechRecognitionErrorEvent('error');
+            errorEvent.error = 'not-allowed'; // This is the standard error for permission denial.
+            recognizer.dispatchEvent(errorEvent);
+          }
+        });
+      };
+
+      return recognizer;
+    };
+
+    SpeechRecognitionWrapper.prototype = OriginalSpeechRecognition.prototype;
+    SpeechRecognitionWrapper.prototype.constructor = SpeechRecognitionWrapper;
+
+    if (window.SpeechRecognition) {
+      window.SpeechRecognition = SpeechRecognitionWrapper;
+    }
+    if (window.webkitSpeechRecognition) {
+      window.webkitSpeechRecognition = SpeechRecognitionWrapper;
+    }
+  }
+
+  interceptSpeechRecognition();
+
+  window.addEventListener('message', function(event) {
+    if (event.data) {
+      if (event.data.type === 'resolveMediaPermission') {
+        const { promiseId, granted } = event.data;
+        if (pendingMediaResolvers[promiseId]) {
+          pendingMediaResolvers[promiseId](granted);
+        }
+      }
+    }
+  });
+
+})();</script><script ws-interception-config="{&quot;parentOrigin&quot;:&quot;https://gemini.google.com&quot;,&quot;proxiedDomains&quot;:[]}" data-bard-client-injected="true">(function(){'use strict';var u=typeof Object.defineProperties=="function"?Object.defineProperty:function(b,d,e){if(b==Array.prototype||b==Object.prototype)return b;b[d]=e.value;return b};function v(b){b=["object"==typeof globalThis&&globalThis,b,"object"==typeof window&&window,"object"==typeof self&&self,"object"==typeof global&&global];for(var d=0;d<b.length;++d){var e=b[d];if(e&&e.Math==Math)return e}throw Error("Cannot find global object");}var w=v(this);
+function y(b,d){if(d)a:{var e=w;b=b.split(".");for(var h=0;h<b.length-1;h++){var k=b[h];if(!(k in e))break a;e=e[k]}b=b[b.length-1];h=e[b];d=d(h);d!=h&&d!=null&&u(e,b,{configurable:!0,writable:!0,value:d})}}function z(b){function d(h){return b.next(h)}function e(h){return b.throw(h)}return new Promise(function(h,k){function m(n){n.done?h(n.value):Promise.resolve(n.value).then(d,e).then(m,k)}m(b.next())})}y("globalThis",function(b){return b||w});/*
+
+ Copyright The Closure Library Authors.
+ SPDX-License-Identifier: Apache-2.0
+*/
+function A(b,d){function e(){}e.prototype=d.prototype;b.i=d.prototype;b.prototype=new e;b.prototype.constructor=b;b.h=function(h,k,m){for(var n=Array(arguments.length-2),p=2;p<arguments.length;p++)n[p-2]=arguments[p];return d.prototype[k].apply(h,n)}};function B(b,d,e="*"){function h(a){if(typeof a==="string")return F.encode(a).buffer;if(a instanceof ArrayBuffer)return a.slice(0);if(ArrayBuffer.isView(a))return a.buffer.slice(a.byteOffset,a.byteOffset+a.byteLength);throw Error("Invalid data type");}function k(a){a=h(a);var f={type:"send",data:new Uint8Array(a)},g;(g=r)==null||g.postMessage(f,[a])}function m(){if(!r)throw Error("Data port not captured yet.");r.onmessage=a=>{if(a.data.type==="message"){a=new MessageEvent("message",{data:G.decode(a.data.data)});
+let f;(f=c.onmessage)==null||f.call(c,a);c.dispatchEvent(a)}}}function n(){if(!t)throw Error("Control port not captured yet.");t.onmessage=a=>{switch(a.data.type){case "open":l=1;var f=new Event("open"),g;(g=c.onopen)==null||g.call(c,f);c.dispatchEvent(f);q.forEach(H=>{k(H)});q=[];break;case "close":g=a.data;l=3;g=new CloseEvent("close",{code:g.code,reason:g.reason,wasClean:g.wasClean});(f=c.onclose)==null||f.call(c,g);c.dispatchEvent(g);break;case "error":l=3;f=new Event("error");let x;(x=c.onerror)==
+null||x.call(c,f);c.dispatchEvent(f)}}}function p(a){return z(function*(){var f=new MessageChannel;t=f.port1;var g=new MessageChannel;r=g.port1;n();m();window.parent.postMessage({type:"websocket_open",portOrdering:["control","data"],url:b,protocols:a||[],connectionId:I},e,[f.port2,g.port2])}())}var c=Reflect.construct(EventTarget,[],new.target);c.CONNECTING=0;c.OPEN=1;c.CLOSING=2;c.CLOSED=3;c.url=b;c.binaryType="arraybuffer";c.protocol="";c.extensions="";var l=0,t=null,r=null,q=[],F=new TextEncoder,
+G=new TextDecoder;c.onopen=null;c.onmessage=null;c.onclose=null;c.onerror=null;Object.defineProperty(c,"readyState",{get:()=>l,enumerable:!0,configurable:!0});Object.defineProperty(c,"bufferedAmount",{get:()=>{var a=0;q.forEach(f=>{a+=typeof f==="string"?f.length:f.byteLength});return a},enumerable:!0,configurable:!0});var I=function(){var a;return((a=globalThis.crypto)==null?0:a.randomUUID)?globalThis.crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,f=>{var g=Math.random()*
+16|0;return(f==="x"?g:g&3|8).toString(16)})}();c.send=a=>{if(l===1)a instanceof Blob?a.arrayBuffer().then(f=>{k(f)}):k(a);else if(l===0)if(typeof a==="string")q.push(a);else if(a instanceof ArrayBuffer||ArrayBuffer.isView(a))q.push(h(a));else throw Error("Sending Blob is not supported before the connection is open.");else console.debug("WebSocket send called in CLOSING or CLOSED state; ignored.")};c.close=(a=1E3,f="")=>{if(l!==2&&l!==3){l=2;a={type:"close",code:a,reason:f,wasClean:a===1E3};var g;
+(g=t)==null||g.postMessage(a)}};Promise.resolve().then(()=>p(d));return c}A(B,EventTarget);var C=document.currentScript,D=C==null?void 0:C.getAttribute("ws-interception-config");if(!D)throw Error("WebSocket Interceptor: Missing ws-interception-config attribute in the script tag.");var E=JSON.parse(D);if(!E.parentOrigin||typeof E.parentOrigin!=="string")throw Error("WebSocket Interceptor: Invalid parentOrigin in ws-interception-config");
+(function(b){var d=Object.getOwnPropertyDescriptor(window,"WebSocket");if(!d||d.writable||d.configurable)d=Object.assign(function(e,h){try{let k=(new URL(e)).hostname;if(b.proxiedDomains.some(m=>k===m||k.endsWith(`.${m}`)))return new B(e,h,b.parentOrigin)}catch(k){throw window.parent.postMessage({type:"websocket_blocked",url:e,reason:"blocked_invalid_url"},b.parentOrigin),new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");}window.parent.postMessage({type:"websocket_blocked",
+url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");},{CONNECTING:0,OPEN:1,CLOSING:2,CLOSED:3}),Object.defineProperty(window,"WebSocket",{value:d,writable:!1,configurable:!1})})({proxiedDomains:E.proxiedDomains||[],parentOrigin:E.parentOrigin});}).call(this);
+</script><script data-bard-client-injected="true">(function() {
+  const OVERLAY_SELECTOR =
+    'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"]';
+
+  function isVisibleOverlay(element) {
+    if (element.closest('[hidden], [aria-hidden="true"], [inert]')) {
+      return false;
+    }
+    if (window.getComputedStyle(element).visibility === 'hidden') {
+      return false;
+    }
+    for (let cur = element; cur; cur = cur.parentElement) {
+      if (window.getComputedStyle(cur).display === 'none') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function hasOpenOverlay() {
+    const candidates = document.querySelectorAll(OVERLAY_SELECTOR);
+    for (let i = 0; i < candidates.length; i++) {
+      if (isVisibleOverlay(candidates[i])) {
+        return true;
+      }
+    }
+    try {
+      if (document.querySelector('[popover]:popover-open')) {
+        return true;
+      }
+    } catch (e) {
+      // Ignore engines that do not support :popover-open.
+    }
+    return false;
+  }
+
+  function isNonEmptySearchInput(target) {
+    return (
+      Boolean(target) &&
+      target.tagName === 'INPUT' &&
+      typeof target.type === 'string' &&
+      target.type.toLowerCase() === 'search' &&
+      typeof target.value === 'string' &&
+      target.value.length > 0
+    );
+  }
+
+  function shouldIgnoreEscape(event) {
+    return (
+      event.key !== 'Escape' ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.isComposing ||
+      event.repeat ||
+      event.keyCode === 229 ||
+      isNonEmptySearchInput(event.target)
+    );
+  }
+
+  let shouldIgnoreCaptureState = false;
+
+  window.addEventListener(
+    'keydown',
+    function(event) {
+      if (event.key === 'Escape') {
+        shouldIgnoreCaptureState =
+          hasOpenOverlay() || isNonEmptySearchInput(event.target);
+      }
+    },
+    {capture: true},
+  );
+
+  window.addEventListener('keydown', function(event) {
+    if (
+      shouldIgnoreEscape(event) ||
+      event.defaultPrevented ||
+      shouldIgnoreCaptureState
+    ) {
+      return;
+    }
+    const wasBlockedOnCapture = shouldIgnoreCaptureState;
+    queueMicrotask(function() {
+      if (event.defaultPrevented || wasBlockedOnCapture) {
+        return;
+      }
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({'type': 'escapeKey'}, '*');
+      }
+    });
+  });
+})();</script><script data-bard-client-injected="true">(function() {
+  function normalizeSlug(str) {
+    try {
+      return str
+        .trim()
+        .toLowerCase()
+        .replace(/[^p{L}p{N}s_-]/gu, '')
+        .replace(/s+/g, '-');
+    } catch (e) {
+      return str
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9s_-]/g, '')
+        .replace(/s+/g, '-');
+    }
+  }
+
+  function findTargetElement(hash) {
+    if (!hash || hash === '#') {
+      return null;
+    }
+    const rawId = hash.startsWith('#') ? hash.slice(1) : hash;
+    let decodedId = rawId;
+    try {
+      decodedId = decodeURIComponent(rawId);
+    } catch (e) {
+      // Ignore URI malformed errors.
+    }
+
+    // 1. Direct ID match (raw and decoded).
+    let target = document.getElementById(rawId) || document.getElementById(decodedId);
+    if (target) {
+      return target;
+    }
+
+    // 2. Name attribute match (<a name="...">).
+    try {
+      if (typeof CSS !== 'undefined' && CSS.escape) {
+        target =
+          document.querySelector('[name="' + CSS.escape(rawId) + '"]') ||
+          document.querySelector('[name="' + CSS.escape(decodedId) + '"]');
+      } else {
+        const namedElements = document.getElementsByName(rawId);
+        if (namedElements && namedElements.length > 0) {
+          return namedElements[0];
+        }
+      }
+    } catch (e) {
+      // Ignore querySelector syntax errors.
+    }
+    if (target) {
+      return target;
+    }
+
+    // 3. Match heading text by slug (for Markdown TOCs where headings lack explicit IDs).
+    const targetSlug = normalizeSlug(decodedId);
+    if (targetSlug) {
+      for (const heading of document.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+        if (normalizeSlug(heading.textContent || '') === targetSlug) {
+          return heading;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  document.addEventListener('click', function(event) {
+    const target = event.target;
+    const anchor = target && typeof target.closest === 'function' ? target.closest('a') : null;
+    if (!anchor) {
+      return;
+    }
+
+    const href = anchor.getAttribute('href');
+    if (
+      !href ||
+      href.trim().toLowerCase().startsWith('javascript:') ||
+      anchor.hasAttribute('download')
+    ) {
+      return;
+    }
+
+    // Check if the link is an in-page hash / anchor link.
+    if (href.startsWith('#')) {
+      event.preventDefault();
+      const targetElement = findTargetElement(href);
+      if (targetElement) {
+        targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
+      }
+      return;
+    }
+
+    // Check if the URL has the same origin/pathname but with a hash.
+    try {
+      const url = new URL(anchor.href, window.location.href);
+      if (
+        url.hash &&
+        url.origin === window.location.origin &&
+        url.pathname === window.location.pathname
+      ) {
+        event.preventDefault();
+        const targetElement = findTargetElement(url.hash);
+        if (targetElement) {
+          targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
+        }
+        return;
+      }
+    } catch (e) {
+      // Fall through if URL parsing fails.
+    }
+
+    // For all external or full navigation links, prevent iframe-level navigation
+    // (which breaks in AGSA WebView or sandboxed iframes) and ensure they open
+    // safely in a new tab/window.
+    if (anchor.target !== '_blank') {
+      event.preventDefault();
+      window.open(anchor.href, '_blank', 'noopener,noreferrer');
+    }
+  }, {capture: true});
+})();</script><script data-bard-client-injected="true">(function(){'use strict';function a(){window.parent.postMessage({type:"interaction"},"*")}window.addEventListener("click",a,{capture:!0,passive:!0});window.addEventListener("touchstart",a,{capture:!0,passive:!0});window.addEventListener("keydown",a,{capture:!0,passive:!0});}).call(this);
+</script><script data-bard-client-injected="true">(function() {
+  const originalConsoleLog = console.log;
+  const originalConsoleError = console.error;
+
+    /**
+   * Normalizes an error event or a promise rejection reason into a structured error object.
+   * @param {*} errorEventOrReason The error object or reason.
+   * @return {object} Structured error data { message, name, stack }.
+   */
+  function getErrorObject(errorEventOrReason) {
+    if (errorEventOrReason instanceof Error) {
+      return {
+        message: errorEventOrReason.message,
+        name: errorEventOrReason.name,
+        stack: errorEventOrReason.stack,
+      };
+    }
+    // Fallback for non-Error objects.
+    try {
+      return {
+        message: JSON.stringify(errorEventOrReason),
+        name: 'UnknownErrorType',
+        stack: null,
+      };
+    } catch (e) {
+      return {
+        message: String(errorEventOrReason),
+        name: 'UnknownErrorTypeNonStringifiable',
+        stack: null,
+      };
+    }
+  }
+
+  /**
+   * Converts an array of arguments (from log/error) into a single string.
+   * Handles Error objects specially to include their message and stack.
+   * @param {Array<*>} args - Arguments passed to console methods.
+   * @return {string} A string representation of the arguments.
+   */
+  function stringifyArgs(args) {
+    return args
+      .map((arg) => {
+        if (arg instanceof Error) {
+          const {message, stack} = arg;
+          return `Error: ${message}${stack ? ('\nStack: ' + stack) : ''}`;
+        }
+        if (typeof arg === 'object' && arg !== null) {
+          try {
+            return JSON.stringify(arg);
+          } catch (error) {
+            return '[Circular Object]';
+          }
+        } else {
+          return String(arg);
+        }
+      })
+      .join(' ');
+  }
+
+  console.log = function(...args) {
+    const logString = stringifyArgs(args);
+    window.parent.postMessage({ type: 'log', message: logString }, '*');
+    originalConsoleLog.apply(console, args);
+  };
+
+  console.error = function(...args) {
+    let errorData;
+    if (args.length > 0 && args[0] instanceof Error) {
+      const err = args[0];
+      // If the first arg is an Error, capture its details.
+      errorData = {
+        type: 'error',
+        source: 'CONSOLE_ERROR',
+        ...getErrorObject(err),
+        rawArgsString: stringifyArgs(args.slice(1)),
+        timestamp: new Date().toISOString(),
+      };
+    } else {
+      // If not an Error object, treat all args as a general error message.
+      errorData = {
+        type: 'error',
+        source: 'CONSOLE_ERROR',
+        message: stringifyArgs(args),
+        name: 'ConsoleLoggedError',
+        stack: null,
+        timestamp: new Date().toISOString(),
+      };
+    }
+    window.parent.postMessage(errorData, '*');
+    originalConsoleError.apply(console, args);
+  };
+
+  // Listen for global unhandled synchronous errors.
+  window.addEventListener('error', function(event) {
+    const errorDetails = event.error ? getErrorObject(event.error) : {
+      message: event.message,
+      name: 'GlobalError',
+      stack: null,
+      filename: event.filename,
+      lineno: event.lineno,
+      colno: event.colno,
+    };
+
+    window.parent.postMessage({
+      type: 'error',
+      source: 'global',
+      ...errorDetails,
+      message: errorDetails.message || event.message,
+      timestamp: new Date().toISOString(),
+    }, '*');
+  });
+
+  // Listen for unhandled promise rejections (asynchronous errors).
+  window.addEventListener('unhandledrejection', function(event) {
+    const errorDetails = getErrorObject(event.reason);
+
+    window.parent.postMessage({
+      type: 'error',
+      source: 'unhandledrejection',
+      ...errorDetails,
+      message: errorDetails.message || 'Unhandled Promise Rejection',
+      timestamp: new Date().toISOString(),
+    }, '*');
+  });
+
+})();</script>
+  
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Tofaş Otoban</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      touch-action: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #05070e;
+      font-family: Arial, Helvetica, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #game-wrap {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #000;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #000;
+      image-rendering: auto;
+    }
+
+    #portrait-hint {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(4, 7, 28, 0.92);
+      color: #fff;
+      z-index: 50;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      gap: 16px;
+    }
+
+    #portrait-hint .phone-icon {
+      width: 54px;
+      height: 92px;
+      border: 4px solid #fff;
+      border-radius: 12px;
+      position: relative;
+      animation: rotateHint 1.8s ease-in-out infinite;
+    }
+
+    #portrait-hint .phone-icon::after {
+      content: "";
+      position: absolute;
+      bottom: 6px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 14px;
+      height: 3px;
+      border-radius: 2px;
+      background: #fff;
+    }
+
+    #portrait-hint button {
+      background: rgba(255, 170, 0, 0.9);
+      color: #111;
+      border: none;
+      border-radius: 12px;
+      padding: 12px 22px;
+      font-size: 15px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    @keyframes rotateHint {
+      0%, 25% { transform: rotate(0deg); }
+      60%, 85% { transform: rotate(-90deg); }
+      100% { transform: rotate(0deg); }
+    }
+
+    @media (orientation: portrait) and (max-width: 700px) {
+      #portrait-hint.show-hint {
+        display: flex;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="game-wrap">
+    <canvas id="gameCanvas" width="760" height="440"></canvas>
+  </div>
+
+  <!-- Dikey mod uyarısı (istenirse kapatılabilir) -->
+  <div id="portrait-hint" class="show-hint">
+    <div class="phone-icon"></div>
+    <div style="font-size: 20px; font-weight: bold;">Yatay Mod Önerilir</div>
+    <div style="font-size: 14px; opacity: 0.85; max-width: 280px;">
+      Daha rahat sürüş için telefonunuzu yan çevirin.
+    </div>
+    <button id="dismissHint">Yine de Oyna</button>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      // ------------------------------------------------------------ SABİTLER & EKRAN
+      const canvas = document.getElementById("gameCanvas");
+      const ctx = canvas.getContext("2d", { alpha: false });
+
+      const H = 440;
+      let W = 960;
+      const K = H / 600.0;
+      const HOR = Math.floor(H * 0.42);
+      const CAMH = 1.2;
+      const FOCAL = ((H - HOR) / CAMH) * 3.0;
+      const VIEW = 170;
+      const LANE_X = [-1.0, 0.0, 1.0];
+      const ROAD_HALF = 1.5;
+      const MAX_SPEED = 19.0;
+      const KMH = 12.6;
+
+      const GRASS = ["rgb(52,140,62)", "rgb(46,128,56)"];
+      const ROAD = ["rgb(74,74,80)", "rgb(68,68,74)"];
+
+      const COLORS = [
+        [200, 30, 30], [30, 80, 200], [30, 140, 60], [230, 190, 20],
+        [110, 110, 115], [25, 25, 30], [240, 120, 20], [130, 50, 160],
+        [210, 210, 215], [0, 150, 160]
+      ];
+
+      const KINDS = {
+        sedan: { w: 0.52, h: 0.40, bt: 0.52, cw: 0.70, ty: 0.42 },
+        hatch: { w: 0.49, h: 0.42, bt: 0.55, cw: 0.78, ty: 0.45 },
+        suv:   { w: 0.57, h: 0.52, bt: 0.58, cw: 0.88, ty: 0.46 },
+        sport: { w: 0.53, h: 0.33, bt: 0.58, cw: 0.60, ty: 0.38 },
+        van:   { w: 0.58, h: 0.64, bt: 0.00, cw: 1.00, ty: 0.34 },
+        truck: { w: 0.58, h: 0.62, bt: 0.40, cw: 1.00, ty: 0.30 }
+      };
+      const KIND_KEYS = Object.keys(KINDS);
+
+      // Offscreen karanlık ve gökyüzü katmanları
+      const darkCanvas = document.createElement("canvas");
+      const darkCtx = darkCanvas.getContext("2d");
+      const skyDay = document.createElement("canvas");
+      const skyNight = document.createElement("canvas");
+
+      let HOLD_BUTTONS = [];
+      let TOGGLE_BUTTONS = [];
+
+      function updateDimensions() {
+        const vw = window.innerWidth || 960;
+        const vh = window.innerHeight || 440;
+        const ratio = Math.max(vw, vh) / Math.max(1, Math.min(vw, vh));
+        let nextW = Math.floor(Math.max(760, Math.min(1100, H * ratio)));
+        nextW -= nextW % 2;
+
+        if (nextW !== W || canvas.width !== nextW || canvas.height !== H) {
+          W = nextW;
+          canvas.width = W;
+          canvas.height = H;
+          darkCanvas.width = Math.floor(W / 2);
+          darkCanvas.height = Math.floor(H / 2);
+          buildSkies();
+          buildButtons();
+        }
+      }
+
+      function buildButtons() {
+        HOLD_BUTTONS = [
+          { id: "left",  x: 16,      y: H - 146, w: 118, h: 130, label: "<",    key: "left" },
+          { id: "right", x: 148,     y: H - 146, w: 118, h: 130, label: ">",    key: "right" },
+          { id: "gas",   x: W - 146, y: H - 170, w: 130, h: 154, label: "GAZ",  key: "up" },
+          { id: "brake", x: W - 290, y: H - 130, w: 130, h: 114, label: "FREN", key: "down" }
+        ];
+        TOGGLE_BUTTONS = [
+          { id: "sigL",   x: 12,      y: 52, w: 104, h: 38, label: "SİNYAL <" },
+          { id: "sigR",   x: W - 116, y: 10, w: 104, h: 38, label: "SİNYAL >" },
+          { id: "hazard", x: W - 228, y: 10, w: 104, h: 38, label: "DÖRTLÜ" },
+          { id: "night",  x: W - 116, y: 52, w: 104, h: 38, label: "GECE/GÜN" }
+        ];
+      }
+
+      // ------------------------------------------------------------ YARDIMCILAR
+      function rgb(c, a = 1) {
+        return a === 1 ? `rgb(${c[0]},${c[1]},${c[2]})` : `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+      }
+
+      function darker(c, k = 0.7) {
+        return [Math.floor(c[0] * k), Math.floor(c[1] * k), Math.floor(c[2] * k)];
+      }
+
+      function proj(x, relZ, camX) {
+        const s = FOCAL / relZ;
+        return { sx: W / 2 + (x - camX) * s, gy: HOR + s * CAMH, s };
+      }
+
+      function drawRoundRect(c, x, y, w, h, r) {
+        r = Math.max(0, Math.min(r, w / 2, h / 2));
+        c.beginPath();
+        c.moveTo(x + r, y);
+        c.lineTo(x + w - r, y);
+        c.quadraticCurveTo(x + w, y, x + w, y + r);
+        c.lineTo(x + w, y + h - r);
+        c.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        c.lineTo(x + r, y + h);
+        c.quadraticCurveTo(x, y + h, x, y + h - r);
+        c.lineTo(x, y + r);
+        c.quadraticCurveTo(x, y, x + r, y);
+        c.closePath();
+      }
+
+      // Basit deterministik PRNG (gökyüzü yıldızları & dağlar için)
+      function mulberry32(seed) {
+        let a = seed;
+        return function () {
+          a |= 0;
+          a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      // ------------------------------------------------------------ PARLAMA (GLOW)
+      function glow(targetCtx, x, y, r, color) {
+        r = Math.max(3, Math.min(r, 90));
+        const g = targetCtx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, `rgba(${color[0]},${color[1]},${color[2]},0.75)`);
+        g.addColorStop(0.45, `rgba(${color[0]},${color[1]},${color[2]},0.32)`);
+        g.addColorStop(1, `rgba(${color[0]},${color[1]},${color[2]},0)`);
+        targetCtx.fillStyle = g;
+        targetCtx.beginPath();
+        targetCtx.arc(x, y, r, 0, Math.PI * 2);
+        targetCtx.fill();
+      }
+
+      // ------------------------------------------------------------ GÖKYÜZÜ
+      function renderSky(target, night) {
+        target.width = W;
+        target.height = HOR + 1;
+        const c = target.getContext("2d");
+        const grad = c.createLinearGradient(0, 0, 0, HOR);
+        if (night) {
+          grad.addColorStop(0, "rgb(4,7,28)");
+          grad.addColorStop(1, "rgb(30,36,78)");
+        } else {
+          grad.addColorStop(0, "rgb(70,140,230)");
+          grad.addColorStop(1, "rgb(195,223,250)");
+        }
+        c.fillStyle = grad;
+        c.fillRect(0, 0, W, HOR + 1);
+
+        const rng = mulberry32(7);
+        if (night) {
+          c.fillStyle = "#fff";
+          for (let i = 0; i < 130; i++) {
+            const sx = Math.floor(rng() * W);
+            const sy = Math.floor(rng() * Math.max(1, HOR - 30));
+            c.fillRect(sx, sy, 1.5, 1.5);
+          }
+          const mx = W * 0.8;
+          const my = HOR * 0.3;
+          c.fillStyle = "rgb(235,235,215)";
+          c.beginPath();
+          c.arc(mx, my, 18, 0, Math.PI * 2);
+          c.fill();
+          c.fillStyle = "rgb(10,15,40)";
+          c.beginPath();
+          c.arc(mx + 8, my - 5, 15, 0, Math.PI * 2);
+          c.fill();
+        } else {
+          c.fillStyle = "rgba(255,255,255,0.92)";
+          for (let i = 0; i < 6; i++) {
+            const cx = rng() * W;
+            const cy = 10 + rng() * Math.max(1, HOR - 60);
+            for (let k = 0; k < 4; k++) {
+              c.beginPath();
+              c.ellipse(cx + k * 24 + 30, cy + (k % 2) * 7 + 12, 30, 12, 0, 0, Math.PI * 2);
+              c.fill();
+            }
+          }
+        }
+
+        // Dağ silüeti
+        c.fillStyle = night ? "rgb(12,18,30)" : "rgb(80,115,130)";
+        c.beginPath();
+        c.moveTo(0, HOR + 1);
+        let x = 0;
+        while (x <= W) {
+          const y = HOR - (6 + rng() * 30);
+          c.lineTo(x, y);
+          x += 36 + rng() * 44;
+        }
+        c.lineTo(W, HOR + 1);
+        c.closePath();
+        c.fill();
+      }
+
+      function buildSkies() {
+        renderSky(skyDay, false);
+        renderSky(skyNight, true);
+      }
+
+      // ------------------------------------------------------------ YOL ÇİZİMİ
+      function drawRoad(pos, camX) {
+        const cx = W / 2;
+        ctx.fillStyle = GRASS[0];
+        ctx.fillRect(0, HOR, W, H - HOR);
+
+        for (let y = HOR + 1; y < H; y++) {
+          const s = (y - HOR) / CAMH;
+          const z = FOCAL / s;
+          const wz = z + pos;
+          const st = z < 150 ? Math.floor(wz / 5) % 2 : 0;
+
+          ctx.fillStyle = GRASS[st];
+          ctx.fillRect(0, y, W, 1);
+
+          const l = cx + (-ROAD_HALF - camX) * s;
+          const r = cx + (ROAD_HALF - camX) * s;
+          ctx.fillStyle = ROAD[st];
+          ctx.fillRect(Math.floor(l), y, Math.ceil(r - l) + 1, 1);
+
+          const ew = Math.max(1, Math.floor(0.07 * s));
+          ctx.fillStyle = "rgb(235,235,235)";
+          ctx.fillRect(Math.floor(l), y, ew, 1);
+          ctx.fillRect(Math.floor(r) - ew, y, ew, 1);
+
+          if (z < 160 && ((wz % 4) + 4) % 4 < 1.6) {
+            const lw = Math.max(1, Math.floor(0.05 * s));
+            for (const xb of [-0.5, 0.5]) {
+              const x = cx + (xb - camX) * s;
+              ctx.fillRect(Math.floor(x - lw / 2), y, lw, 1);
+            }
+          }
+        }
+      }
+
+      // ------------------------------------------------------------ NESNELER
+      class Tree {
+        constructor(z) {
+          this.randomize(z);
+        }
+        randomize(z) {
+          this.z = z;
+          this.x = (Math.random() < 0.5 ? -1 : 1) * (2.6 + Math.random() * 8.4);
+          this.shade = Math.floor(Math.random() * 31) - 15;
+          this.scale = 0.8 + Math.random() * 0.5;
+        }
+      }
+
+      function drawTree(t, sx, gy, s) {
+        const k = t.scale;
+        const r = 0.62 * s * k;
+        if (r > 1400 || sx < -r * 2 || sx > W + r * 2) return;
+        const tw = Math.max(1, 0.16 * s * k);
+        const th = 0.85 * s * k;
+
+        ctx.fillStyle = "rgb(75,48,26)";
+        ctx.fillRect(sx - tw / 2, gy - th, tw, th);
+
+        const sh = t.shade;
+        const blobs = [
+          [0, -1.55, 0.80, `rgb(25,${90 + sh},35)`],
+          [-0.38, -1.25, 0.70, `rgb(30,${105 + sh},40)`],
+          [0.38, -1.25, 0.70, `rgb(30,${105 + sh},40)`],
+          [-0.1, -1.75, 0.55, `rgb(50,${140 + sh},58)`]
+        ];
+        for (const [dx, dy, rr, col] of blobs) {
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(sx + dx * s * k, gy + dy * s * k, Math.max(1, rr * 0.75 * s * k), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      function drawLamp(side, rel, camX) {
+        const { sx: px, gy, s } = proj(side * 1.85, rel, camX);
+        const hx = W / 2 + (side * 0.95 - camX) * s;
+        const top = gy - 2.3 * s;
+        if (px < -300 || px > W + 300) return { hx, top, s };
+
+        ctx.strokeStyle = "rgb(75,78,85)";
+        ctx.lineWidth = Math.max(1, 0.07 * s);
+        ctx.beginPath();
+        ctx.moveTo(px, gy);
+        ctx.lineTo(px, top);
+        ctx.stroke();
+
+        ctx.lineWidth = Math.max(1, 0.045 * s);
+        ctx.beginPath();
+        ctx.moveTo(px, top);
+        ctx.lineTo(hx, top);
+        ctx.stroke();
+
+        ctx.fillStyle = "rgb(235,232,200)";
+        ctx.fillRect(hx - 0.2 * s, top, 0.4 * s, Math.max(2, 0.07 * s));
+        return { hx, top, s };
+      }
+
+      class AICar {
+        constructor(lane, z) {
+          this.kind = KIND_KEYS[Math.floor(Math.random() * KIND_KEYS.length)];
+          const d = KINDS[this.kind];
+          this.w = d.w;
+          this.h = d.h;
+          this.color = COLORS[Math.floor(Math.random() * COLORS.length)];
+          this.lane = lane;
+          this.x = LANE_X[lane];
+          this.z = z;
+          this.baseSpeed = 5.0 + Math.random() * 6.5;
+          this.speed = this.baseSpeed;
+          this.braking = false;
+          this.signal = null;
+          this.hazard = false;
+          this.pending = null;
+          this.timer = 0.0;
+          this.dir = 0;
+        }
+        activeSignal(blinkOn) {
+          if (!blinkOn) return [false, false];
+          if (this.hazard) return [true, true];
+          return [this.signal === "L", this.signal === "R"];
+        }
+      }
+
+      function drawCarRear(c, sx, gy, s) {
+        const d = KINDS[c.kind];
+        const w = c.w * s;
+        const h = c.h * s;
+        if (w < 2) {
+          ctx.fillStyle = rgb(c.color);
+          ctx.fillRect(sx - 1, gy - 2, 2, 2);
+          return;
+        }
+        const x0 = sx - w / 2;
+        const col = rgb(c.color);
+        const dk = rgb(darker(c.color, 0.7));
+
+        // Gölge
+        ctx.fillStyle = "rgb(25,25,25)";
+        ctx.beginPath();
+        ctx.ellipse(sx, gy, w * 0.55, h * 0.08, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tekerlekler
+        const ww = w * 0.17;
+        const wh = h * 0.2;
+        ctx.fillStyle = "rgb(12,12,12)";
+        ctx.fillRect(x0 + w * 0.04, gy - wh, ww, wh);
+        ctx.fillRect(x0 + w - w * 0.04 - ww, gy - wh, ww, wh);
+
+        const rad = Math.max(1, w * 0.06);
+        if (c.kind === "van") {
+          ctx.fillStyle = col;
+          drawRoundRect(ctx, x0, gy - h * 0.97, w, h * 0.87, rad);
+          ctx.fill();
+          ctx.fillStyle = "rgb(30,45,65)";
+          drawRoundRect(ctx, x0 + w * 0.1, gy - h * 0.85, w * 0.8, h * 0.25, rad);
+          ctx.fill();
+          ctx.strokeStyle = dk;
+          ctx.lineWidth = Math.max(1, w * 0.015);
+          ctx.beginPath();
+          ctx.moveTo(sx, gy - h * 0.55);
+          ctx.lineTo(sx, gy - h * 0.12);
+          ctx.stroke();
+        } else {
+          const bt = d.bt;
+          ctx.fillStyle = col;
+          drawRoundRect(ctx, x0, gy - bt * h, w, (bt - 0.1) * h, rad);
+          ctx.fill();
+
+          if (c.kind === "truck") {
+            ctx.fillStyle = "rgb(165,165,170)";
+            ctx.fillRect(x0 + w * 0.02, gy - h, w * 0.96, h * (1 - bt));
+            ctx.strokeStyle = "rgb(90,90,95)";
+            ctx.lineWidth = Math.max(1, w * 0.02);
+            ctx.strokeRect(x0 + w * 0.02, gy - h, w * 0.96, h * (1 - bt));
+            ctx.lineWidth = Math.max(1, w * 0.015);
+            ctx.beginPath();
+            ctx.moveTo(sx, gy - h);
+            ctx.lineTo(sx, gy - bt * h);
+            ctx.stroke();
+          } else {
+            const cw = d.cw;
+            const yb = gy - bt * h;
+            const yt = gy - h;
+            ctx.fillStyle = dk;
+            ctx.beginPath();
+            ctx.moveTo(sx - w * 0.43, yb);
+            ctx.lineTo(sx + w * 0.43, yb);
+            ctx.lineTo(sx + cw * w / 2, yt);
+            ctx.lineTo(sx - cw * w / 2, yt);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = "rgb(30,45,65)";
+            ctx.beginPath();
+            ctx.moveTo(sx - w * 0.36, yb - h * 0.04);
+            ctx.lineTo(sx + w * 0.36, yb - h * 0.04);
+            ctx.lineTo(sx + cw * w / 2 * 0.82, yt + h * 0.07);
+            ctx.lineTo(sx - cw * w / 2 * 0.82, yt + h * 0.07);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+
+        // Plaka
+        ctx.fillStyle = "rgb(240,240,235)";
+        ctx.fillRect(sx - w * 0.12, gy - h * 0.26, w * 0.24, Math.max(1, h * 0.07));
+      }
+
+      function drawCarLights(c, sx, gy, s, night, blinkOn) {
+        const d = KINDS[c.kind];
+        const w = c.w * s;
+        const h = c.h * s;
+        const tw = Math.max(1, w * 0.2);
+        const th = Math.max(1, h * 0.1);
+        const ty = gy - h * d.ty;
+        const lx = sx - w / 2 + w * 0.04;
+        const rx = sx + w / 2 - w * 0.04 - tw;
+
+        const col = c.braking ? "rgb(255,50,50)" : (night ? "rgb(225,28,28)" : "rgb(140,15,15)");
+        for (const x of [lx, rx]) {
+          ctx.fillStyle = col;
+          ctx.fillRect(x, ty, tw, th);
+          if ((night || c.braking) && w > 6) {
+            glow(ctx, x + tw / 2, ty + th / 2, w * (c.braking ? 0.42 : 0.26), [255, 40, 40]);
+          }
+        }
+
+        const [left, right] = c.activeSignal(blinkOn);
+        const pairs = [[left, lx], [right, rx]];
+        for (const [on, x] of pairs) {
+          if (on) {
+            ctx.fillStyle = "rgb(255,170,0)";
+            ctx.fillRect(x, ty - th * 1.6, tw, th);
+            if (w > 6) {
+              glow(ctx, x + tw / 2, ty - th * 1.1, w * 0.32, [255, 160, 0]);
+            }
+          }
+        }
+      }
+
+      // ------------------------------------------------------------ KOKPİT
+      function drawSpeedo(cx, cy, r, kmh) {
+        ctx.fillStyle = "rgb(8,8,10)";
+        ctx.beginPath();
+        ctx.arc(cx, cy, r + 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "rgb(24,27,31)";
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        for (let v = 0; v <= 240; v += 20) {
+          const a = ((225 - (v / 240) * 270) * Math.PI) / 180;
+          const big = v % 40 === 0;
+          const r1 = r - (big ? 10 : 6);
+          ctx.strokeStyle = "rgb(230,230,230)";
+          ctx.lineWidth = big ? 2 : 1;
+          ctx.beginPath();
+          ctx.moveTo(cx + r1 * Math.cos(a), cy - r1 * Math.sin(a));
+          ctx.lineTo(cx + (r - 3) * Math.cos(a), cy - (r - 3) * Math.sin(a));
+          ctx.stroke();
+
+          if (big && r > 32) {
+            ctx.fillStyle = "rgb(210,210,210)";
+            ctx.font = "10px Arial";
+            ctx.fillText(String(v), cx + (r - 19) * Math.cos(a), cy - (r - 19) * Math.sin(a));
+          }
+        }
+
+        const na = ((225 - (Math.min(kmh, 240) / 240) * 270) * Math.PI) / 180;
+        ctx.strokeStyle = "rgb(255,60,40)";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + (r - 8) * Math.cos(na), cy - (r - 8) * Math.sin(na));
+        ctx.stroke();
+
+        ctx.fillStyle = "rgb(50,50,55)";
+        ctx.beginPath();
+        ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 12px Arial";
+        ctx.fillText(`${Math.floor(kmh)} km/s`, cx, cy + r * 0.5);
+      }
+
+      function drawPanel(cx, cy, r, g) {
+        const f = r / 56;
+        const blink = g.blinkOn;
+
+        ctx.fillStyle = "rgb(8,8,10)";
+        ctx.beginPath();
+        ctx.arc(cx, cy, r + 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "rgb(24,27,31)";
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        const [left, right] = g.playerSignals();
+        const on = "rgb(40,230,70)";
+        const off = "rgb(30,60,35)";
+
+        // Sol ok
+        ctx.fillStyle = left ? on : off;
+        ctx.beginPath();
+        ctx.moveTo(cx - 40 * f, cy - 8 * f);
+        ctx.lineTo(cx - 24 * f, cy - 18 * f);
+        ctx.lineTo(cx - 24 * f, cy + 2 * f);
+        ctx.closePath();
+        ctx.fill();
+
+        // Sağ ok
+        ctx.fillStyle = right ? on : off;
+        ctx.beginPath();
+        ctx.moveTo(cx + 40 * f, cy - 8 * f);
+        ctx.lineTo(cx + 24 * f, cy - 18 * f);
+        ctx.lineTo(cx + 24 * f, cy + 2 * f);
+        ctx.closePath();
+        ctx.fill();
+
+        // Dörtlü üçgeni
+        ctx.strokeStyle = g.hazard && blink ? "rgb(255,50,40)" : "rgb(70,25,25)";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy + 4 * f);
+        ctx.lineTo(cx - 11 * f, cy + 24 * f);
+        ctx.lineTo(cx + 11 * f, cy + 24 * f);
+        ctx.closePath();
+        ctx.stroke();
+
+        // Far göstergesi
+        ctx.fillStyle = g.night ? "rgb(60,140,255)" : "rgb(30,45,70)";
+        ctx.beginPath();
+        ctx.arc(cx, cy - 30 * f, Math.max(2, 6 * f), 0, Math.PI * 2);
+        ctx.fill();
+
+        // Mesafe
+        ctx.fillStyle = "rgb(230,230,230)";
+        ctx.font = "bold 12px Arial";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`${Math.floor(g.pos)} m`, cx, cy + 40 * f);
+      }
+
+      function drawCockpit(g) {
+        const cx = W / 2;
+
+        // Tavan
+        ctx.fillStyle = "rgb(52,50,46)";
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(W, 0);
+        ctx.lineTo(W - 100 * K, 34 * K);
+        ctx.lineTo(100 * K, 34 * K);
+        ctx.closePath();
+        ctx.fill();
+
+        // A-direkleri
+        ctx.fillStyle = "rgb(38,38,40)";
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(100 * K, 0);
+        ctx.lineTo(36 * K, 505 * K);
+        ctx.lineTo(0, 522 * K);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(W, 0);
+        ctx.lineTo(W - 100 * K, 0);
+        ctx.lineTo(W - 36 * K, 505 * K);
+        ctx.lineTo(W, 522 * K);
+        ctx.closePath();
+        ctx.fill();
+
+        // İç dikiz aynası
+        ctx.fillStyle = "rgb(14,14,14)";
+        ctx.fillRect(cx - 4 * K, 22 * K, 8 * K, 16 * K);
+        ctx.fillStyle = "rgb(18,18,18)";
+        drawRoundRect(ctx, cx - 82 * K, 34 * K, 164 * K, 46 * K, 10 * K);
+        ctx.fill();
+        ctx.fillStyle = g.night ? "rgb(12,14,22)" : "rgb(150,175,195)";
+        drawRoundRect(ctx, cx - 77 * K, 39 * K, 154 * K, 36 * K, 8 * K);
+        ctx.fill();
+
+        // Sinyal yansıması
+        const [l, r] = g.playerSignals();
+        if (l) glow(ctx, 45 * K, 430 * K, 90 * K, [255, 160, 0]);
+        if (r) glow(ctx, W - 45 * K, 430 * K, 90 * K, [255, 160, 0]);
+
+        // Gösterge paneli (torpido)
+        ctx.fillStyle = "rgb(38,36,34)";
+        ctx.beginPath();
+        ctx.moveTo(0, H);
+        ctx.lineTo(0, 525 * K);
+        ctx.lineTo(120 * K, 498 * K);
+        ctx.lineTo(W - 120 * K, 498 * K);
+        ctx.lineTo(W, 525 * K);
+        ctx.lineTo(W, H);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = "rgb(78,74,66)";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, 525 * K);
+        ctx.lineTo(120 * K, 498 * K);
+        ctx.lineTo(W - 120 * K, 498 * K);
+        ctx.lineTo(W, 525 * K);
+        ctx.stroke();
+
+        drawSpeedo(cx - 270 * K, 548 * K, 56 * K, g.speed * KMH);
+        drawPanel(cx + 270 * K, 548 * K, 56 * K, g);
+
+        // Direksiyon
+        const wx = cx;
+        const wy = H + 110 * K;
+        const R = 235 * K;
+        ctx.strokeStyle = "rgb(18,18,20)";
+        ctx.lineWidth = Math.max(4, 28 * K);
+        ctx.beginPath();
+        ctx.arc(wx, wy, R, 0, Math.PI * 2);
+        ctx.stroke();
+
+        const a = ((90 - g.steer * 30) * Math.PI) / 180;
+        ctx.strokeStyle = "rgb(210,40,40)";
+        ctx.lineWidth = Math.max(3, 7 * K);
+        ctx.beginPath();
+        ctx.moveTo(wx + (R - 26 * K) * Math.cos(a), wy - (R - 26 * K) * Math.sin(a));
+        ctx.lineTo(wx + (R + 2 * K) * Math.cos(a), wy - (R + 2 * K) * Math.sin(a));
+        ctx.stroke();
+      }
+
+      // ------------------------------------------------------------ OYUN SINIFI
+      class Game {
+        constructor() {
+          this.night = true;
+          this.reset();
+        }
+        reset() {
+          this.pos = 0.0;
+          this.speed = 8.0;
+          this.camX = 0.0;
+          this.steer = 0.0;
+          this.frameT = 0.0;
+          this.blinkOn = true;
+          this.manualSignal = null;
+          this.autoSignal = null;
+          this.autoTimer = 0.0;
+          this.hazard = false;
+          this.braking = false;
+          this.gameOver = false;
+          this.shake = 0.0;
+          this.flash = 0.0;
+          this.trees = Array.from({ length: 90 }, () => new Tree(Math.random() * VIEW));
+          this.cars = [];
+          this.spawnT = 0.5;
+          for (let i = 0; i < 6; i++) {
+            this.spawnCar(25 + Math.random() * 95);
+          }
+        }
+        playerSignals() {
+          if (!this.blinkOn) return [false, false];
+          if (this.hazard) return [true, true];
+          const sig = this.manualSignal || (this.autoTimer > 0 ? this.autoSignal : null);
+          return [sig === "L", sig === "R"];
+        }
+        laneFree(lane, z, ignore) {
+          const lx = LANE_X[lane];
+          for (const o of this.cars) {
+            if (o === ignore) continue;
+            if ((o.lane === lane || Math.abs(o.x - lx) < 0.6) && Math.abs(o.z - z) < 8) {
+              return false;
+            }
+          }
+          if (Math.abs(this.camX - lx) < 0.8 && Math.abs(z - this.pos) < 9) {
+            return false;
+          }
+          return true;
+        }
+        spawnCar(rel = null) {
+          const lane = Math.floor(Math.random() * 3);
+          const z = this.pos + (rel !== null ? rel : 100 + Math.random() * 30);
+          for (const o of this.cars) {
+            if (Math.abs(o.x - LANE_X[lane]) < 0.6 && Math.abs(o.z - z) < 14) return;
+          }
+          if (Math.abs(this.camX - LANE_X[lane]) < 0.8 && Math.abs(z - this.pos) < 14) return;
+          this.cars.push(new AICar(lane, z));
+        }
+        updateAI(c, dt) {
+          c.speed = c.baseSpeed;
+          for (const o of this.cars) {
+            if (o !== c && Math.abs(o.x - c.x) < 0.45 && o.z - c.z > 0 && o.z - c.z < 8) {
+              c.speed = Math.min(c.speed, o.speed);
+              if (o.z - c.z < 3.5) c.speed *= 0.7;
+            }
+          }
+          c.braking = c.speed < c.baseSpeed - 0.2;
+
+          if (c.pending === null && Math.abs(c.x - LANE_X[c.lane]) < 0.05 && c.z - this.pos > 8 && Math.random() < 0.25 * dt) {
+            const newLane = c.lane + (Math.random() < 0.5 ? -1 : 1);
+            if (newLane >= 0 && newLane <= 2 && this.laneFree(newLane, c.z, c)) {
+              c.pending = newLane;
+              c.timer = 1.2;
+              c.dir = newLane < c.lane ? -1 : 1;
+            }
+          }
+          if (c.pending !== null) {
+            c.timer -= dt;
+            if (c.timer <= 0) {
+              c.lane = c.pending;
+              c.pending = null;
+            }
+          }
+          const moving = Math.abs(c.x - LANE_X[c.lane]) > 0.05;
+          c.signal = (c.pending !== null || moving) ? (c.dir < 0 ? "L" : "R") : null;
+          const dx = LANE_X[c.lane] - c.x;
+          c.x += Math.max(-1.1 * dt, Math.min(1.1 * dt, dx));
+          c.z += c.speed * dt;
+        }
+        update(dt, held) {
+          this.frameT += dt;
+          this.blinkOn = Math.floor(this.frameT / 0.35) % 2 === 0;
+          this.shake *= 0.9;
+          this.flash *= 0.94;
+
+          if (this.gameOver) {
+            this.speed *= 0.93;
+            this.pos += this.speed * dt;
+            return;
+          }
+
+          const up = held.has("up");
+          const down = held.has("down");
+          if (up) {
+            this.speed = Math.min(MAX_SPEED, this.speed + 6 * dt);
+          } else if (!down) {
+            this.speed = Math.max(4.0, this.speed - 1.2 * dt);
+          }
+          this.braking = down;
+          if (down) {
+            this.speed = Math.max(2.0, this.speed - 16 * dt);
+          }
+
+          let sIn = 0;
+          if (held.has("left")) {
+            sIn -= 1;
+            this.autoSignal = "L";
+            this.autoTimer = 0.9;
+          }
+          if (held.has("right")) {
+            sIn += 1;
+            this.autoSignal = "R";
+            this.autoTimer = 0.9;
+          }
+
+          this.steer += (sIn - this.steer) * Math.min(1, dt * 8);
+          this.camX = Math.max(-1.22, Math.min(1.22, this.camX + this.steer * 2.0 * dt));
+          this.autoTimer = Math.max(0, this.autoTimer - dt);
+          this.pos += this.speed * dt;
+
+          for (const t of this.trees) {
+            if (t.z - this.pos < 1.5) t.randomize(t.z + VIEW);
+          }
+
+          this.spawnT -= dt;
+          if (this.spawnT <= 0) {
+            this.spawnCar();
+            this.spawnT = 0.5 + Math.random() * 0.9;
+          }
+
+          for (const c of this.cars) this.updateAI(c, dt);
+          this.cars = this.cars.filter(c => {
+            const rel = c.z - this.pos;
+            return rel > -40 && rel < VIEW + 60;
+          });
+
+          for (const c of this.cars) {
+            const rel = c.z - this.pos;
+            if (rel > -2.2 && rel < 4.0 && Math.abs(c.x - this.camX) < ((0.5 + c.w) / 2) * 0.92) {
+              this.gameOver = true;
+              this.shake = 12;
+              this.flash = 1.0;
+              break;
+            }
+          }
+        }
+        draw() {
+          const night = this.night;
+          const pos = this.pos;
+          const camX = this.camX;
+
+          ctx.save();
+          if (this.shake > 0.5) {
+            const ox = Math.floor((Math.random() * 2 - 1) * this.shake);
+            const oy = Math.floor((Math.random() * 2 - 1) * this.shake);
+            ctx.translate(ox, oy);
+          }
+
+          ctx.drawImage(night ? skyNight : skyDay, 0, 0);
+          drawRoad(pos, camX);
+
+          const sprites = [];
+          for (const t of this.trees) {
+            const rel = t.z - pos;
+            if (rel > 1.5 && rel < VIEW) sprites.push({ rel, kind: "tree", obj: t });
+          }
+          const k0 = Math.floor((pos + 1.5) / 9) + 1;
+          for (let k = k0; k <= k0 + Math.floor(VIEW / 9) + 1; k++) {
+            const rel = k * 9 - pos;
+            if (rel > 1.5 && rel < VIEW) {
+              sprites.push({ rel, kind: "lamp", obj: -1 });
+              sprites.push({ rel, kind: "lamp", obj: 1 });
+            }
+          }
+          for (const c of this.cars) {
+            const rel = c.z - pos;
+            if (rel > 1.2 && rel < VIEW) sprites.push({ rel, kind: "car", obj: c });
+          }
+          sprites.sort((a, b) => b.rel - a.rel);
+
+          const lampData = [];
+          const carData = [];
+          for (const sp of sprites) {
+            if (sp.kind === "tree") {
+              const p = proj(sp.obj.x, sp.rel, camX);
+              drawTree(sp.obj, p.sx, p.gy, p.s);
+            } else if (sp.kind === "lamp") {
+              const l = drawLamp(sp.obj, sp.rel, camX);
+              lampData.push({ rel: sp.rel, side: sp.obj, hx: l.hx, top: l.top, s: l.s });
+            } else {
+              const p = proj(sp.obj.x, sp.rel, camX);
+              drawCarRear(sp.obj, p.sx, p.gy, p.s);
+              carData.push({ c: sp.obj, sx: p.sx, gy: p.gy, s: p.s });
+            }
+          }
+
+          // Kaput (Tofaş beyazı)
+          const cx = W / 2;
+          ctx.fillStyle = "rgb(232,232,236)";
+          ctx.beginPath();
+          ctx.moveTo(cx - 330 * K, 505 * K);
+          ctx.lineTo(cx + 330 * K, 505 * K);
+          ctx.lineTo(cx + 190 * K, 455 * K);
+          ctx.lineTo(cx - 190 * K, 455 * K);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = "rgb(200,200,206)";
+          ctx.beginPath();
+          ctx.moveTo(cx - 190 * K, 455 * K);
+          ctx.lineTo(cx + 190 * K, 455 * K);
+          ctx.lineTo(cx + 180 * K, 462 * K);
+          ctx.lineTo(cx - 180 * K, 462 * K);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.strokeStyle = "rgb(190,190,196)";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(cx, 458 * K);
+          ctx.lineTo(cx, 505 * K);
+          ctx.stroke();
+
+          // Gece karanlığı & far / sokak lambası kesikleri
+          if (night) {
+            const dw = darkCanvas.width;
+            const dh = darkCanvas.height;
+            const q = 0.5;
+            darkCtx.globalCompositeOperation = "source-over";
+            darkCtx.clearRect(0, 0, dw, dh);
+            darkCtx.fillStyle = "rgba(4,6,22,0.80)";
+            darkCtx.fillRect(0, 0, dw, dh);
+
+            darkCtx.globalCompositeOperation = "destination-out";
+            const cones = [
+              [60, 0.42, 1.0],
+              [38, 0.38, 0.7],
+              [22, 0.32, 0.42]
+            ];
+            for (const [zmax, alpha, k] of cones) {
+              darkCtx.fillStyle = `rgba(0,0,0,${alpha})`;
+              darkCtx.beginPath();
+              const corners = [[2.2, -1], [zmax, -1], [zmax, 1], [2.2, 1]];
+              corners.forEach(([z, sg], idx) => {
+                const hw = 0.7 + 0.05 * z;
+                const s = FOCAL / z;
+                const px = (W / 2 + sg * hw * s) * q;
+                const py = (HOR + s * CAMH) * q;
+                if (idx === 0) darkCtx.moveTo(px, py);
+                else darkCtx.lineTo(px, py);
+              });
+              darkCtx.closePath();
+              darkCtx.fill();
+
+              for (const ld of lampData) {
+                const x = (W / 2 + (ld.side * 0.55 - camX) * ld.s) * q;
+                const wid = 3.4 * ld.s * k * q;
+                const y1 = (HOR + (FOCAL / (ld.rel + 2.4 * k)) * CAMH) * q;
+                const y2 = (HOR + (FOCAL / Math.max(ld.rel - 2.4 * k, 0.8)) * CAMH) * q;
+                if (wid > 1 && y2 - y1 > 1) {
+                  darkCtx.beginPath();
+                  darkCtx.ellipse(x, (y1 + y2) / 2, wid / 2, (y2 - y1) / 2, 0, 0, Math.PI * 2);
+                  darkCtx.fill();
+                }
+                darkCtx.beginPath();
+                darkCtx.arc(ld.hx * q, ld.top * q, Math.max(1, Math.min(0.7 * ld.s * k, 90) * q), 0, Math.PI * 2);
+                darkCtx.fill();
+              }
+            }
+            darkCtx.globalCompositeOperation = "source-over";
+            ctx.drawImage(darkCanvas, 0, 0, W, H);
+          }
+
+          // Işık parlamaları (karanlığın üstünde)
+          for (const ld of lampData) {
+            if (ld.hx > -200 && ld.hx < W + 200) {
+              glow(ctx, ld.hx, ld.top, Math.max(6, 0.55 * ld.s), [255, 245, 190]);
+              ctx.fillStyle = "rgb(255,252,225)";
+              ctx.fillRect(ld.hx - 0.2 * ld.s, ld.top, 0.4 * ld.s, Math.max(2, 0.07 * ld.s));
+            }
+          }
+          for (const cd of carData) {
+            drawCarLights(cd.c, cd.sx, cd.gy, cd.s, night, this.blinkOn);
+          }
+
+          drawCockpit(this);
+
+          // Kaza flaşı
+          if (this.flash > 0.02) {
+            ctx.fillStyle = `rgba(255,0,0,${Math.min(1, 0.55 * this.flash)})`;
+            ctx.fillRect(0, 0, W, H);
+          }
+
+          // Game Over ekranı
+          if (this.gameOver) {
+            ctx.fillStyle = "rgba(0,0,0,0.6)";
+            ctx.fillRect(0, 0, W, H);
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillStyle = "rgb(255,80,80)";
+            ctx.font = "bold 46px Arial";
+            ctx.fillText("KAZA YAPTIN!", W / 2, H / 2 - 28);
+            ctx.fillStyle = "#fff";
+            ctx.font = "18px Arial";
+            ctx.fillText(`Mesafe: ${Math.floor(this.pos)} m   -   Yeniden başlamak için dokun`, W / 2, H / 2 + 22);
+          }
+
+          ctx.restore();
+        }
+      }
+
+      // ------------------------------------------------------------ KONTROLLER (MULTI-TOUCH & KLAVYE)
+      const game = new Game();
+      const pointers = new Map(); // pointerId -> {x, y}
+      const keyState = new Set();
+
+      function toCanvasCoords(clientX, clientY) {
+        const rect = canvas.getBoundingClientRect();
+        const scale = Math.min(rect.width / W, rect.height / H);
+        const drawW = W * scale;
+        const drawH = H * scale;
+        const offsetX = rect.left + (rect.width - drawW) / 2;
+        const offsetY = rect.top + (rect.height - drawH) / 2;
+        return {
+          x: (clientX - offsetX) / scale,
+          y: (clientY - offsetY) / scale
+        };
+      }
+
+      function hitRect(p, r) {
+        return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+      }
+
+      function getHeldKeys() {
+        const held = new Set(keyState);
+        for (const p of pointers.values()) {
+          for (const b of HOLD_BUTTONS) {
+            if (hitRect(p, b)) held.add(b.key);
+          }
+        }
+        return held;
+      }
+
+      function handleTap(p) {
+        if (game.gameOver) {
+          game.reset();
+          return;
+        }
+        for (const b of TOGGLE_BUTTONS) {
+          if (hitRect(p, b)) {
+            if (b.id === "sigL") game.manualSignal = game.manualSignal === "L" ? null : "L";
+            else if (b.id === "sigR") game.manualSignal = game.manualSignal === "R" ? null : "R";
+            else if (b.id === "hazard") game.hazard = !game.hazard;
+            else if (b.id === "night") game.night = !game.night;
+            return;
+          }
+        }
+      }
+
+      function drawControls(held) {
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+
+        // Alt tutma tuşları
+        for (const b of HOLD_BUTTONS) {
+          const on = held.has(b.key);
+          ctx.fillStyle = on ? "rgba(255,255,255,0.42)" : "rgba(255,255,255,0.20)";
+          ctx.strokeStyle = "rgba(255,255,255,0.67)";
+          ctx.lineWidth = 3;
+          drawRoundRect(ctx, b.x, b.y, b.w, b.h, 22);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = "#fff";
+          ctx.font = "bold 30px Arial";
+          ctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2);
+        }
+
+        // Üst aç/kapa tuşları
+        const states = {
+          sigL: game.manualSignal === "L",
+          sigR: game.manualSignal === "R",
+          hazard: game.hazard,
+          night: game.night
+        };
+        for (const b of TOGGLE_BUTTONS) {
+          const on = states[b.id];
+          ctx.fillStyle = on ? "rgba(255,170,0,0.62)" : "rgba(255,255,255,0.22)";
+          ctx.strokeStyle = "rgba(255,255,255,0.67)";
+          ctx.lineWidth = 2;
+          drawRoundRect(ctx, b.x, b.y, b.w, b.h, 12);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = "#fff";
+          ctx.font = "bold 13px Arial";
+          ctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2);
+        }
+      }
+
+      // Pointer Events (Multi-touch + fare)
+      canvas.addEventListener("pointerdown", e => {
+        e.preventDefault();
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+        const p = toCanvasCoords(e.clientX, e.clientY);
+        pointers.set(e.pointerId, p);
+        handleTap(p);
+      }, { passive: false });
+
+      canvas.addEventListener("pointermove", e => {
+        if (!pointers.has(e.pointerId)) return;
+        e.preventDefault();
+        pointers.set(e.pointerId, toCanvasCoords(e.clientX, e.clientY));
+      }, { passive: false });
+
+      function releasePointer(e) {
+        pointers.delete(e.pointerId);
+      }
+      canvas.addEventListener("pointerup", releasePointer);
+      canvas.addEventListener("pointercancel", releasePointer);
+      canvas.addEventListener("pointerleave", releasePointer);
+
+      // Klavye kontrolleri
+      window.addEventListener("keydown", e => {
+        const code = e.code;
+        if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(code)) {
+          e.preventDefault();
+        }
+        if (code === "ArrowUp" || code === "KeyW") keyState.add("up");
+        if (code === "ArrowDown" || code === "KeyS") keyState.add("down");
+        if (code === "ArrowLeft" || code === "KeyA") keyState.add("left");
+        if (code === "ArrowRight" || code === "KeyD") keyState.add("right");
+        if (code === "KeyR") game.reset();
+        if (code === "KeyN") game.night = !game.night;
+        if (code === "KeyQ") game.manualSignal = game.manualSignal === "L" ? null : "L";
+        if (code === "KeyE") game.manualSignal = game.manualSignal === "R" ? null : "R";
+        if (code === "KeyH") game.hazard = !game.hazard;
+      }, { passive: false });
+
+      window.addEventListener("keyup", e => {
+        const code = e.code;
+        if (code === "ArrowUp" || code === "KeyW") keyState.delete("up");
+        if (code === "ArrowDown" || code === "KeyS") keyState.delete("down");
+        if (code === "ArrowLeft" || code === "KeyA") keyState.delete("left");
+        if (code === "ArrowRight" || code === "KeyD") keyState.delete("right");
+      });
+
+      window.addEventListener("blur", () => {
+        keyState.clear();
+        pointers.clear();
+      });
+
+      window.addEventListener("resize", updateDimensions);
+      document.getElementById("dismissHint").addEventListener("click", () => {
+        document.getElementById("portrait-hint").classList.remove("show-hint");
+      });
+
+      // ------------------------------------------------------------ ANA DÖNGÜ
+      let lastTime = performance.now();
+      function loop(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+
+        const held = getHeldKeys();
+        game.update(dt, held);
+        game.draw();
+        drawControls(held);
+
+        requestAnimationFrame(loop);
+      }
+
+      updateDimensions();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+
+</body></html>
